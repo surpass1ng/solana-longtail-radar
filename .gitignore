@@ -1,0 +1,8 @@
+# Secrets — NEVER commit the API key
+.env
+*.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana Long-Tail Anomaly Radar</title>
+<style>
+  :root { --bg:#0b0e17; --panel:#141926; --line:#232a3d; --txt:#e6eaf2; --dim:#8b94a7;
+          --up:#2ebd85; --down:#e5484d; --accent:#9945ff; --accent2:#14f195; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt);
+         font:14px/1.5 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; }
+  header { padding:28px 24px 8px; max-width:1080px; margin:0 auto; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  h1 .grad { background:linear-gradient(90deg,var(--accent),var(--accent2));
+             -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .sub { color:var(--dim); max-width:720px; }
+  .meta { color:var(--dim); font-size:12px; margin-top:8px; }
+  main { max-width:1080px; margin:0 auto; padding:16px 24px 48px;
+         display:grid; grid-template-columns:1fr 320px; gap:20px; }
+  @media (max-width:900px){ main{ grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:7px 8px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--dim); font-weight:600; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover { background:#1a2133; }
+  tbody tr.sel { background:#1d2740; }
+  .sym { font-weight:700; }
+  .name { color:var(--dim); font-size:12px; }
+  .up { color:var(--up); } .down { color:var(--down); }
+  .score { font-weight:700; color:var(--accent2); }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px;
+         border:1px solid var(--accent); color:#c9a7ff; margin-right:4px; }
+  .side .card { margin-bottom:20px; }
+  .pool, .trend { padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .pool:last-child, .trend:last-child { border-bottom:none; }
+  #detail { display:none; }
+  #detail .row { display:flex; justify-content:space-between; padding:4px 0;
+                 border-bottom:1px solid var(--line); font-size:13px; }
+  #detail .row span:first-child { color:var(--dim); }
+  footer { max-width:1080px; margin:0 auto; padding:0 24px 32px; color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛰️ Solana Long-Tail <span class="grad">Anomaly Radar</span></h1>
+  <p class="sub">Big caps make the headlines — the long tail moves first. This radar scans the
+     whole Solana ecosystem on CoinGecko, isolates small/mid-cap tokens, and ranks them by a
+     composite anomaly score (volume turnover, 1h / 24h / 7d price shocks, trending presence),
+     cross-checked against on-chain trending DEX pools.</p>
+  <p class="meta" id="meta"></p>
+</header>
+<main>
+  <section class="card">
+    <h2>📡 Today's Signal Board</h2>
+    <table>
+      <thead><tr>
+        <th>Token</th><th>Score</th><th>Price</th><th>1h</th><th>24h</th><th>7d</th>
+        <th>Vol / MCap</th><th>Signals</th>
+      </tr></thead>
+      <tbody id="board"></tbody>
+    </table>
+    <div id="detail" class="card" style="margin-top:16px"></div>
+  </section>
+  <aside class="side">
+    <div class="card">
+      <h2>🔥 CoinGecko Trending (global)</h2>
+      <div id="trending"></div>
+    </div>
+    <div class="card">
+      <h2>🌊 Solana Trending Pools (on-chain)</h2>
+      <div id="pools"></div>
+    </div>
+  </aside>
+</main>
+<footer>Data: CoinGecko Pro API (coins/markets · search/trending · onchain trending pools).
+  Anomaly score is a percentile composite within the scanned long-tail universe — research tool, not financial advice.</footer>
+
+<script src="data.js"></script>
+<script>
+const D = window.RADAR_DATA;
+const $ = id => document.getElementById(id);
+const fmt$ = n => n == null ? "—" : "$" + Number(n).toLocaleString("en-US",
+  {maximumFractionDigits: n < 1 ? 6 : 2});
+const fmtPct = n => n == null ? "—" :
+  `<span class="${n >= 0 ? "up" : "down"}">${n >= 0 ? "+" : ""}${n.toFixed(1)}%</span>`;
+const TAG_LABEL = { volume_surge:"🚀 Volume ≥ MCap", fast_pump:"⚡ 1h pump",
+  fast_dump:"🩸 1h dump", daily_moon:"🌙 24h +30%", daily_crash:"💥 24h −30%",
+  trending:"🔥 Trending" };
+
+$("meta").textContent =
+  `Snapshot ${new Date(D.generated_at).toLocaleString()} · scanned ${D.universe_size} Solana-ecosystem coins · ${D.longtail_size} long-tail tokens scored · ${D.api_calls_used} API calls`;
+
+$("board").innerHTML = D.signals.map((s, i) => `
+  <tr data-i="${i}">
+    <td><span class="sym">${s.symbol}</span> <span class="name">${s.name ?? ""}</span></td>
+    <td class="score">${s.score}</td>
+    <td>${fmt$(s.price)}</td>
+    <td>${fmtPct(s.pct_1h)}</td><td>${fmtPct(s.pct_24h)}</td><td>${fmtPct(s.pct_7d)}</td>
+    <td>${s.turnover.toFixed(2)}×</td>
+    <td>${s.tags.map(t => `<span class="tag">${TAG_LABEL[t] ?? t}</span>`).join("")}</td>
+  </tr>`).join("");
+
+$("trending").innerHTML = D.trending.map(t =>
+  `<div class="trend"><span class="sym">${t.symbol}</span> <span class="name">${t.name ?? ""}</span>
+   <span style="float:right" class="name">rank ${t.market_cap_rank ?? "—"}</span></div>`).join("");
+
+$("pools").innerHTML = D.solana_trending_pools.map(p =>
+  `<div class="pool"><span class="sym">${p.name ?? ""}</span>
+   <span style="float:right">${fmtPct(p.pct_24h == null ? null : Number(p.pct_24h))}</span>
+   <div class="name">24h vol ${fmt$(p.volume_24h == null ? null : Number(p.volume_24h))} · ${p.dex ?? ""}</div></div>`).join("");
+
+$("board").addEventListener("click", e => {
+  const tr = e.target.closest("tr"); if (!tr) return;
+  document.querySelectorAll("#board tr").forEach(r => r.classList.remove("sel"));
+  tr.classList.add("sel");
+  const s = D.signals[Number(tr.dataset.i)];
+  const rows = [
+    ["Token", `${s.name} (${s.symbol})`], ["Anomaly score", s.score],
+    ["Price", fmt$(s.price)], ["Market cap", fmt$(s.market_cap)],
+    ["Market cap rank", s.market_cap_rank ?? "—"],
+    ["24h volume", fmt$(s.volume_24h)], ["Volume / MCap", s.turnover.toFixed(2) + "×"],
+    ["Change 1h / 24h / 7d", `${s.pct_1h.toFixed(2)}% / ${s.pct_24h.toFixed(2)}% / ${s.pct_7d.toFixed(2)}%`],
+    ["Distance from ATH", s.ath_change_pct == null ? "—" : s.ath_change_pct.toFixed(1) + "%"],
+    ["Signals", s.tags.map(t => TAG_LABEL[t] ?? t).join(" · ") || "score-driven"],
+    ["CoinGecko", `coingecko.com/en/coins/${s.id}`],
+  ];
+  $("detail").style.display = "block";
+  $("detail").innerHTML = `<h2>🔍 ${s.symbol} detail</h2>` +
+    rows.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join("");
+});
+</script>
+</body>
+</html>
